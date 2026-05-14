@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>수도권 전철 실시간 위치</title>
+    <style>
+        body { margin: 0; padding: 20px; background-color: #1a1a1a; color: white; font-family: 'Pretendard', sans-serif; }
+        
+        /* 탭 메뉴 스타일 */
+        /* 탭 메뉴 스타일 (모바일 좌우 스크롤 적용) */
+        .line-selector { 
+            display: flex; 
+            justify-content: flex-start; /* 모바일 스크롤 버그 방지를 위해 왼쪽 정렬 */
+            gap: 10px; 
+            margin-bottom: 20px; 
+            overflow-x: auto;            /* 가로 스크롤 활성화 */
+            white-space: nowrap;         /* 버튼들이 아래로 줄바꿈되지 않도록 고정 */
+            padding: 10px 5px;           /* 스크롤바와 버튼 사이 간격 확보 */
+            -webkit-overflow-scrolling: touch; /* 아이폰에서 부드러운 스크롤 지원 */
+        }
+        /* 스크롤바를 조금 더 슬림하고 깔끔하게 디자인 */
+        .line-selector::-webkit-scrollbar {
+            height: 4px; 
+        }
+        .line-selector::-webkit-scrollbar-thumb {
+            background-color: #555; 
+            border-radius: 10px;
+        }
+        .line-selector button { 
+            padding: 10px 25px; border: none; border-radius: 20px; 
+            background: #333; color: white; font-weight: bold; cursor: pointer; transition: 0.3s; 
+            flex-shrink: 0; /* ⭐ 화면이 좁아져도 버튼 글자가 구겨지지 않게 보호 */
+        }
+        /* 활성화된 버튼 색상 */
+        #btn-1.active { background-color: #0052A4; color: white; }
+        #btn-2.active { background-color: #00A14B; color: white; }
+        #btn-3.active { background-color: #EF7C1C; }
+        #btn-4.active { background-color: #00A3D2; }
+        #btn-5.active { background-color: #996CAC; color: white; }
+        #btn-6.active { background-color: #CD7C2F; color: white; }
+        #btn-7.active { background-color: #747F00; color: white; }
+        #btn-8.active { background-color: #E6186C; color: white; }
+        #btn-9.active { background-color: #BDB092; color: white; }
+        #btn-경춘.active {background-color: #00B0A2; color: white; }
+        #btn-수인분당.active { background-color: #FFB300; color: black; }
+        #btn-신분당.active { background-color: #D4003B; color: white; }
+        #btn-공항.active { background-color: #0090D2; color: white; }
+        #btn-경의중앙.active { background-color: #77C4A3; color: white; }
+        #btn-강릉선.active { background-color: #8FAADC; color: white; }
+
+        h1 { display: flex; align-items: center; justify-content: center; font-size: 1.5rem; margin-bottom: 10px; transition: color 0.3s; }
+        .title-logo { width: 28px; height: 28px; vertical-align: middle; margin-right: 8px; object-fit: contain; }
+        .info-text { text-align: center; font-size: 12px; color: #888; margin-bottom: 20px; }
+
+        #line-container { 
+            width: 100%; height: 80vh; background: #1a1a1a; 
+            border-radius: 15px; overflow-y: auto; overflow-x: hidden; 
+            position: relative; border: 1px solid #333;
+        }
+
+        /* 노선 바 (JS에서 높이와 색상이 조절됨) */
+        .line-bar { 
+            position: absolute; left: 50%; transform: translateX(-50%);
+            top: 0; width: 10px; z-index: 1; transition: background-color 0.3s, height 0.3s;
+        }
+
+        .station-wrapper { display: flex; flex-direction: column; padding: 100px 0; gap: 140px; position: relative; z-index: 2; }
+
+        .station { display: flex; justify-content: center; align-items: center; position: relative; width: 100%; height: 20px; }
+        .station-dot { width: 16px; height: 16px; background: white; border: 3px solid #EF7C1C; border-radius: 50%; z-index: 3; flex-shrink: 0; transition: border-color 0.3s; }
+        /* 기존 .station-name 찾아서 아래 내용으로 덮어쓰기 */
+        .station-name { 
+            position: absolute; 
+            left: calc(50% + 20px); 
+            font-size: 14px; 
+            font-weight: bold; 
+            color: #aaa; 
+            white-space: nowrap;
+            display: flex;       /* 화살표와 텍스트 정렬을 위해 추가 */
+            align-items: center;
+            gap: 8px;           /* 화살표와 글자 사이 간격 */
+        }
+
+        /* 방향 안내 화살표 스타일 */
+        .dir-arrow {
+            font-size: 10px;
+            font-weight: normal;
+            opacity: 0.6;
+            padding: 1px 4px;
+            border-radius: 4px;
+            background: #2a2a2a;
+        }
+        .arrow-up { color: #ff4d4d; }   /* 상행(오른쪽)은 붉은 계열 위쪽 화살표 */
+        .arrow-down { color: #4da6ff; } /* 하행(왼쪽)은 푸른 계열 아래쪽 화살표 */
+
+        /* 열차 스타일 */
+        .train-container { position: absolute; top: 50%; transform: translateY(-50%); display: flex; align-items: center; z-index: 10; cursor: pointer; }
+        .train-up { left: calc(50% + 60px); animation: moveRight 0.6s infinite alternate ease-in-out; }
+        .train-down { right: calc(50% + 60px); flex-direction: row-reverse; animation: moveLeft 0.6s infinite alternate ease-in-out; }
+        .train-img { width: 40px; height: auto; }
+        .train-info { background: rgba(0, 0, 0, 0.9); color: white; font-size: 9px; padding: 4px 6px; border-radius: 6px; line-height: 1.2; box-shadow: 0 2px 4px rgba(0,0,0,0.5); white-space: nowrap; }
+
+        @keyframes moveRight { from { margin-left: 0; } to { margin-left: 5px; } }
+        @keyframes moveLeft { from { margin-right: 0; } to { margin-right: 5px; } }
+
+        /* 팝업 스타일 */
+        .overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.8); z-index: 999; }
+        .train-popup { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #222; border: 2px solid #444; border-radius: 20px; padding: 25px; z-index: 1000; color: white; width: 280px; text-align: center; }
+        .popup-close { margin-top: 20px; width: 100%; background: #444; border: none; color: white; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <h1 id="header-title">
+        <img src="3.png" id="header-logo" class="title-logo"> 
+        <span id="line-name-text">3호선</span> 실시간 위치
+    </h1>
+
+    <div class="line-selector">
+        <button onclick="changeLine('1')" id="btn-1">1호선</button>
+        <button onclick="changeLine('2')" id="btn-2">2호선</button>
+        <button onclick="changeLine('3')" id="btn-3" class="active">3호선</button>
+        <button onclick="changeLine('4')" id="btn-4">4호선</button>
+        <button onclick="changeLine('5')" id="btn-5">5호선</button>
+        <button onclick="changeLine('6')" id="btn-6">6호선</button>
+        <button onclick="changeLine('7')" id="btn-7">7호선</button>
+        <button onclick="changeLine('8')" id="btn-8">8호선</button>
+        <button onclick="changeLine('9')" id="btn-9">9호선</button>
+        <button onclick="changeLine('경춘')" id="btn-경춘">경춘선</button>
+        <button onclick="changeLine('공항')" id="btn-공항">공항철도</button>
+        <button onclick="changeLine('수인분당')" id="btn-수인분당">수인분당선</button>
+        <button onclick="changeLine('신분당')" id="btn-신분당">신분당선</button>
+        <button onclick="changeLine('경의중앙')" id="btn-경의중앙">경의중앙선</button>
+        <button onclick="changeLine('강릉선')" id="btn-강릉선">강릉선 KTX</button>
+    </div>
+
+    <p class="info-text" id="last-update">업데이트 중...</p>
+
+    <div id="line-container">
+        <div class="line-bar" id="main-bar"></div>
+        <div class="station-wrapper" id="map"></div>
+    </div>
+
+    <div id="overlay" class="overlay" onclick="closePopup()"></div>
+    <div id="train-popup" class="train-popup">
+        <div id="popup-content"></div>
+        <button class="popup-close" onclick="closePopup()">닫기</button>
+    </div>
+
+    <script>
+        (function() {
+    // 나만 알 수 있는 마스터 비밀번호 설정 (원하는 문자로 바꾸세요)
+    const MASTER_PASSWORD = "khm113007!"; 
+    
+    // 브라우저에 이미 로그인 기록이 있는지 확인 (매번 치기 귀찮으니까요!)
+    if (localStorage.getItem("subway_authenticated") !== "true") {
+        let accessGranted = false;
+        
+        while (!accessGranted) {
+            let passwordInput = prompt("🔒 인가된 사용자만 접속 가능합니다.\n비밀번호를 입력하세요:");
+            
+            // 취소 버튼을 누르거나 창을 닫았을 때
+            if (passwordInput === null) {
+                document.body.innerHTML = "<h2 style='color:white; text-align:center; margin-top:20%;'>접속이 거부되었습니다.</h2>";
+                throw new Error("Access Denied");
+            }
+            
+            // 비밀번호 일치 확인
+            if (passwordInput === MASTER_PASSWORD) {
+                accessGranted = true;
+                // 브라우저에 로그인 기억 (창을 완전히 닫기 전까지 유지하고 싶다면 sessionStorage로 변경 가능)
+                localStorage.setItem("subway_authenticated", "true");
+            } else {
+                alert("❌ 비밀번호가 틀렸습니다. 다시 입력하세요.");
+            }
+        }
+    }
+})();
+        /* 1. 노선별 데이터 설정 */
+        const lineConfig = {
+            '1': {
+    name: '1호선',
+    color: '#0052A4', // 1호선 고유 남색
+    logo: '1.png',
+    barHeight: '16500px', // 역 개수가 100개가 넘으므로 길이를 넉넉하게 설정
+    s_img: '1001.png',    // 서교공 차량 아이콘
+    k_img: '311B01.png', // 코레일 차량 아이콘
+    // 서교공 1호선 열차번호 리스트 (101~116편성 및 개조 저항 등)
+    korailList: ["1199"],
+    seoulMetroList: [],
+    stations: [
+        /* 경원선 구간 */
+        "연천", "전곡", "청산", "소요산", "동두천", "보산", "동두천중앙", "지행", "덕정", "덕계", "양주", "녹양", "가능", "의정부", "회룡", "망월사", "도봉산", "도봉", "방학", "창동", "녹천", "월계", "광운대", "석계", "신이문", "외대앞", "회기",
+        /* 서울교통공사 지하 구간 */
+        "청량리", "제기동", "신설동", "동묘앞", "동대문", "종로5가", "종로3가", "종각", "시청", "서울역",
+        /* 경부선 본선 구간 */
+        "남영", "용산", "노량진", "대방", "신길", "영등포", "신도림", "구로", "가산디지털단지", "독산", "금천구청", "석수", "관악", "안양", "명학", "금정", "군포", "당정", "의왕", "성균관대", "화서", "수원", "세류", "병점", "세마", "오산대", "오산", "진위", "송탄", "서정리", "평택지제", "평택", "성환", "직산", "두정", "천안",
+        /* 장항선 구간 */
+        "봉명", "쌍용", "아산", "탕정", "배방", "온양온천", "신창",
+        /* 경인선 분기 구간 (구로에서 갈라짐) */
+        "구일", "개봉", "오류동", "온수", "역곡", "소사", "부천", "중동", "송내", "부개", "부평", "백운", "동암", "간석", "주안", "도화", "제물포", "도원", "동인천", "인천",
+        /* 지선 구간 (금천구청 / 병점 분기) */
+        "광명", "서동탄"
+    ]
+},
+'2': {
+    name: '2호선',
+    color: '#00A14B', // 2호선 고유 초록색
+    logo: '2.png',
+    barHeight: '8300px', // 본선과 지선을 포함한 넉넉한 길이
+    s_img: '2001.png',    // 서교공 2호선 차량 아이콘
+    stations: [
+        /* 본선 구간 (시청 기준 시계 방향 순서) */
+        "시청", "충정로", "아현", "이대", "신촌", "홍대입구", "합정", "당산", "영등포구청", "문래", "신도림", "대림", "구로디지털단지", "신대방", "신림", "봉천", "서울대입구", "낙성대", "사당", "방배", "서초", "교대", "강남", "역삼", "선릉", "삼성", "종합운동장", "잠실새내", "잠실", "잠실나루", "강변", "구의", "건대입구", "성수", "뚝섬", "한양대", "왕십리", "상왕십리", "신당", "동대문역사문화공원", "을지로4가", "을지로3가", "을지로입구",
+        
+        /* 성수지선 (성수 분기) */
+        "용답", "신답", "용두", "신설동",
+        
+        /* 신도림지선 (신도림 분기) */
+        "도림천", "양천구청", "신정네거리", "까치산"
+    ]
+},
+            '3': {
+                name: '3호선',
+                color: '#EF7C1C',
+                logo: '3.png',
+                barHeight: '7050px', // 기존 3호선 길이 유지
+                korailList: ["3013", "3017", "3004", "3029", "3612", "3014", "3018", "3047", "3051", "3034", "3065", "3046", "3075", "3050", "3079", "3056", "3085", "3062", "3091", "3096", "3701", "3110", "3137", "3118", "3122", "3124", "3145", "3147", "3703", "3130", "3155", "3170", "3195", "3186", "3211", "3704", "3705", "3222", "3247", "3706", "3238", "3259", "3263", "3244", "3246", "3707", "3271", "3254", "3281", "3262", "3287", "3276", "3301", "3708", "3317", "3298", "3323", "3312", "3709", "3320", "3343", "3328", "3351", "3342", "3352", "3356", "3313", "3157", "3144", "3151", "3168", "3172", "3173", "3169", "3189", "3193", "3223", "3219"],
+                seoulMetroList: ["3002", "3021", "3006", "3008", "3033", "3037", "3010", "3012", "3041", "3045", "3022", "3026", "3055", "3030", "3059", "3061", "3036", "3038", "3067", "3042", "3069", "3071", "3054", "3083", "3058", "3064", "3089", "3068", "3095", "3072", "3099", "3076", "3101", "3103", "3080", "3107", "3084", "3088", "3090", "3111", "3113", "3094", "3115", "3117", "3098", "3121", "3102", "3104", "3125", "3108", "3129", "3133", "3114", "3141", "3126", "3134", "3159", "3138", "3163", "3142", "3167", "3146", "3171", "3150", "3175", "3154", "3179", "3158", "3183", "3162", "3187", "3166", "3191", "3174", "3199", "3178", "3203", "3182", "3207", "3190", "3215", "3194", "3219", "3198", "3223", "3202", "3227", "3206", "3231", "3210", "3235", "3214", "3239", "3218", "3243", "3224", "3230", "3253", "3234", "3257", "3261", "3242", "3267", "3250", "3275", "3260", "3285", "3266", "3291", "3270", "3295", "3272", "3299", "3278", "3303", "3282", "3307", "3286", "3311", "3290", "3315", "3294", "3296", "3319", "3321", "3302", "3327", "3306", "3310", "3331", "3333", "3314", "3316", "3337", "3341", "3322", "3326", "3345", "3349", "3330", "3353", "3334", "3355", "3338", "3357", "3344", "3359", "3348", "3361", "3309", "3324", "3305", "3336", "3335", "3340", "3329", "3346", "3350", "3354", "3165", "3161", "3140", "3152", "3156", "3149", "3160", "3165", "3143", "3164", "3181", "3176", "3177", "3180", "3192", "3200", "3225"],
+                stations: ["대화", "주엽", "정발산", "마두", "백석", "대곡", "화정", "원당", "원흥", "삼송", "지축", "구파발", "연신내", "불광", "녹번", "홍제", "무악재", "독립문", "경복궁", "안국", "종로3가", "을지로3가", "충무로", "동대입구", "약수", "금호", "옥수", "압구정", "신사", "잠원", "고속터미널", "교대", "남부터미널", "양재", "매봉", "도곡", "대치", "학여울", "대청", "일원", "수서", "가락시장", "경찰병원", "오금"]
+            },
+            '4': {
+                name: '4호선',
+                color: '#00A3D2',
+                logo: '4.png',
+                barHeight: '8500px', // 4호선 역 개수에 맞춰 더 길게 설정
+                // 4호선 열차번호 정리하는 곳 (따옴표로 감싸서 넣으세요)
+                korailList: ["4302", "4304", "4502", "4504", "4506", "4508", "4523", "4510", "4512", "4525", "4527", "4516", "4518", "4531", "4306", "4520", "4422", "4305", "4308", "4537", "4524", "4426", "4307", "4541", "4310", "4543", "4309", "4532", "4534", "4547", "4538", "4549", "4442", "4551", "4311", "4446", "4553", "4555", "4313", "4557", "4559", "4563", "4315", "4556", "4565", "4558", "4567", "4569", "4566", "4570", "4579", "4574", "4581", "4576", "4578", "4580", "4582", "4317", "4316", "4584", "4591", "4588", "4595", "4590", "4597", "4592", "4599", "4594", "4601", "4603", "4605", "4607", "4611", "4604", "4613", "4606", "4615", "4617", "4318", "4616", "4627", "4620", "4629", "4320", "4622", "4624", "4635", "4626", "4628", "4630", "4641", "4632", "4636", "4645", "4647", "4638", "4649", "4322", "4640", "4653", "4642", "4655", "4324", "4657", "4326", "4661", "4663", "4328", "4321", "4652", "4469", "4654", "4673", "4323", "4675", "4660", "4677", "4662", "4664", "4681", "4670", "4487", "4674", "4689", "4676", "4691", "4678", "4680", "4327", "4495", "4330", "4697", "4686", "4688", "4331", "4332", "4705", "4334", "4335", "4707", "4694", "4709", "4698", "4711", "4713", "4715", "4339", "4717", "4706", "4341", "4343", "4712", "4333", "4319"], 
+                seoulMetroList: ["4002", "4004", "4509", "4511", "4001", "4006", "4513", "4003", "4515", "4008", "4005", "4517", "4007", "4519", "4009", "4010", "4521", "4011", "4012", "4013", "4301", "4016", "4015", "4018", "4017", "4514", "4019", "4022", "4303", "4021", "4024", "4529", "4023", "4533", "4026", "4025", "4028", "4535", "4027", "4030", "4029", "4034", "4539", "4036", "4031", "4528", "4033", "4040", "4225", "4044", "4530", "4035", "4719", "4046", "4227", "4050", "4037", "4545", "4536", "4039", "4052", "4041", "4540", "4054", "4234", "4043", "4544", "4056", "4058", "4045", "4548", "4047", "4550", "4060", "4312", "4049", "4236", "4552", "4062", "4051", "4314", "4561", "4064", "4554", "4509", "4053", "4066", "4055", "4068", "4057", "4070", "4059", "4560", "4061", "4072", "4562", "4063", "4074", "4571", "4564", "4076", "4065", "4573", "4078", "4067", "4568", "4575", "4080", "4082", "4069", "4577", "4084", "4071", "4572", "4086", "4073", "4722", "4088", "4583", "4075", "4090", "4585", "4077", "4092", "4587", "4094", "4079", "4081", "4589", "4096", "4083", "4098", "4085", "4586", "4593", "4102", "4087", "4104", "4089", "4106", "4091", "4108", "4093", "4596", "4110", "4598", "4112", "4095", "4600", "4114", "4097", "4609", "4602", "4099", "4116", "4101", "4103", "4118", "4608", "4105", "4120", "4610", "4107", "4122", "4619", "4612", "4109", "4124", "4621", "4614", "4111", "4623", "4126", "4113", "4625", "4128", "4115", "4618", "4130", "4132", "4117", "4134", "4631", "4136", "4119", "4633", "4138", "4121", "4637", "4123", "4140", "4639", "4125", "4142", "4127", "4634", "4643", "4144", "4129", "4146", "4131", "4133", "4148", "4135", "4651", "4137", "4150", "4139", "4152", "4141", "4154", "4143", "4644", "4659", "4156", "4145", "4158", "4147", "4646", "4160", "4149", "4648", "4665", "4162", "4151", "4667", "4164", "4153", "4650", "4166", "4155", "4168", "4157", "4671", "4170", "4159", "4656", "4172", "4658", "4161", "4174", "4163", "4176", "4165", "4178", "4679", "4167", "4180", "4666", "4169", "4182", "4683", "4668", "4171", "4184", "4685", "4173", "4186", "4672", "4175", "4188", "4177", "4190", "4179", "4192", "4181", "4693", "4194", "4695", "4183", "4196", "4682", "4185", "4198", "4187", "4200", "4684", "4189", "4202", "4699", "4191", "4204", "4701", "4206", "4193", "4703", "4690", "4208", "4195", "4210", "4692", "4212", "4197", "4214", "4216", "4696", "4199", "4337", "4218", "4201", "4700", "4220", "4205", "4702", "4222", "4207", "4704", "4224", "4209", "4226", "4708", "4211", "4213", "4710", "4228", "4215", "4230", "4714", "4217", "4232", "4219", "4718", "4221"],
+                stations: ["진접", "오남", "별내별가람", "당고개", "상계", "노원", "창동", "쌍문", "수유", "미아", "미아사거리", "길음", "성신여대입구", "한성대입구", "혜화", "동대문", "동대문역사문화공원", "충무로", "명동", "회현", "서울역", "숙대입구", "삼각지", "신용산", "이촌", "동작", "총신대입구", "사당", "남태령", "선바위", "경마공원", "대공원", "과천", "정부과천청사", "인덕원", "평촌", "범계", "금정", "산본", "수리산", "대야미", "반월", "상록수", "한대앞", "중앙", "고잔", "초지", "안산", "신길온천", "정왕", "오이도"]
+            },
+            '5': {
+    name: '5호선',
+    color: '#996CAC', // 5호선 고유 보라색
+    logo: 'line5.png',
+    barHeight: '9000px', // 본선+지선 역 개수를 고려한 넉넉한 길이
+    s_img: '5001.png',    // 서교공 5호선 차량 아이콘
+    stations: [
+        /* 본선 구간 (방화 ~ 강동) */
+        "방화", "개화산", "김포공항", "송정", "마곡", "발산", "우장산", "화곡", "까치산", "신정", "목동", "오목교", "양평", "영등포구청", "영등포시장", "신길", "여의도", "여의나루", "마포", "공덕", "애오개", "충정로", "서대문", "광화문", "종로3가", "을지로4가", "동대문역사문화공원", "청구", "신금호", "행당", "왕십리", "마장", "답십리", "장한평", "군자", "아차산", "광나루", "천호", "강동",
+        
+        /* 하남지선 구간 (강동 ~ 하남검단산) */
+        "길동", "굽은다리", "명일", "고덕", "상일동", "강일", "미사", "하남풍산", "하남시청", "하남검단산",
+        
+        /* 마천지선 구간 (강동 ~ 마천) */
+        "둔촌동", "올림픽공원", "방이", "오금", "개롱", "거여", "마천"
+    ]
+},
+'6': {
+    name: '6호선',
+    color: '#CD7C2F', // 6호선 고유 황토색
+    logo: '6.png',
+    barHeight: '6500px', // 역 개수(40개)에 맞춘 넉넉한 길이
+    s_img: '6101.png',    // 서교공 6호선 차량 아이콘
+    stations: [
+        /* 응암 순환 구간 */
+        "응암", "역촌", "불광", "독바위", "연신내", "구산", 
+        /* 본선 구간 */
+        "새절", "증산", "디지털미디어시티", "월드컵경기장", "마포구청", "망원", "합정", "상수", "광흥창", "대흥", "공덕", "효창공원앞", "삼각지", "녹사평", "이태원", "한강진", "버티고개", "약수", "청구", "신당", "동묘앞", "창신", "보문", "안암", "고려대", "월곡", "상월곡", "돌곶이", "석계", "태릉입구", "화랑대", "봉화산", "신내"
+    ]
+},
+            '7': {
+    name: '7호선',
+    color: '#747F00', // 올리브색
+    logo: '7.png',
+    barHeight: '8500px', // ⭐ 노선 바 길이를 8500px로 줄여 컴팩트하게 수정
+    s_img: '7101.png',   // ⭐ 7호선 열차 아이콘 파일명 지정
+    korailList: [],
+    seoulMetroList: [],
+    stations: [
+        "장암", "도봉산", "수락산", "마들", "노원", "중계", "하계", "공릉", "태릉입구", "먹골", 
+        "중화", "상봉", "면목", "사가정", "용마산", "중곡", "군자", "어린이대공원", "건대입구", "뚝섬유원지", 
+        "청담", "강남구청", "학동", "논현", "반포", "고속터미널", "내방", "총신대입구", "남성", "숭실대입구", 
+        "상도", "장승배기", "신대방삼거리", "보라매", "신풍", "대림", "남구로", "가산디지털단지", "철산", "광명사거리", 
+        "천왕", "온수", "까치울", "부천종합운동장", "춘의", "신중동", "부천시청", "상동", "삼산체육관", "굴포천", 
+        "부평구청", "산곡", "석남"
+    ]
+},
+'8': { 
+    name: '8호선', // 화면 표시용 이름
+    apiName: '8호선', // ★ 만약 기존 updateSubwayRealtime 함수에서 config.apiName을 쓰신다면 참고하세요. 
+    color: '#E6186C', 
+    logo: '8.png', 
+    barHeight: '4000px', // 핑크색 바 길이를 3000px -> 4000px로 늘렸습니다!
+    s_img: '8101.png',
+    stations: ["별내", "다산", "동구릉", "구리", "장자호수공원", "암사역사공원", "암사", "천호", "강동구청", "몽촌토성", "잠실", "석촌", "송파", "가락시장", "문정", "장지", "복정", "남위례", "산성", "남한산성입구", "단대오거리", "신흥", "수진", "모란"] 
+},
+'9': {
+    name: '9호선',
+    color: '#BDB092', // 9호선 고유 골드/개나리색
+    logo: '9.png',     // 9호선 로고 이미지 파일명
+    barHeight: '6300px', // 컴팩트하게 조절된 바 길이
+    s_img: '9500.png',   // 9호선 열차 아이콘 파일명 (일반)
+    express_img: '9500.png', // 급행용 아이콘이 따로 있다면 지정 (없으면 s_img와 동일하게 입력)
+    stations: [
+        "개화", "김포공항", "공항시장", "신방화", "마곡나루", "양천향교", "가양", "증미", "등촌", "염창", 
+        "신목동", "선유도", "당산", "국회의사당", "여의도", "샛강", "노량진", "노들", "흑석", "동작", 
+        "구반포", "신반포", "고속터미널", "사평", "신논현", "언주", "선정릉", "삼성중앙", "봉은사", "종합운동장", 
+        "삼전", "석촌고분", "석촌", "송파나루", "한성백제", "올림픽공원", "둔촌오륜", "중앙보훈병원"
+    ]
+},
+            '경춘': {  // <--- 여기에 추가!
+                name: '경춘선',
+                color: '#00B0A2',
+                logo: '경춘.png',
+                barHeight: '4000px',
+                s_img: "361C01.png", // 경춘선은 서교공 차가 없으니 기본을 코레일로
+                k_img: "경춘_코레일.png",
+                itx_img: "368000.png",
+                korailList: [], // 이제 자동 판별을 쓸 거라 비워둬도 됩니다
+                seoulMetroList: [],
+                stations: ["청량리", "회기", "중랑", "상봉", "망우", "신내", "갈매", "별내", "퇴계원", "사릉", "금곡", "평내호평", "천마산", "마석", "대성리", "청평", "상천", "가평", "굴봉산", "백양리", "강촌", "김유정", "남춘천", "춘천"]
+            },
+            '공항': {
+                name: '공항철도',
+                color: '#0090D2',
+                logo: '공항.png',
+                barHeight: '2500px',
+                s_img: "2101.png",  // 일반 열차 아이콘
+                k_img: "2101.png", 
+                itx_img: "1101.png", // 직통 열차(AREX) 아이콘
+                expressList: ["1037", "1002", "1003", "1004", "1005", "1006"],
+                stations: ["서울역", "공덕", "홍대입구", "디지털미디어시티", "마곡나루", "김포공항", "계양", "검암", "청라국제도시", "영종", "운서", "공항화물청사", "인천공항1터미널", "인천공항2터미널"]
+            },
+            '수인분당': {
+                name: '수인분당선',
+                color: '#FFB300', 
+                logo: '수인분당.png', // 이 줄을 추가해주세요!
+                barHeight: '10200px', 
+                s_img: "351F29.png",
+                k_img: "351F29.png",
+                itx_img: "351F29.png",
+                stations: [
+                    "청량리", "왕십리", "서울숲", "압구정로데오", "강남구청", "선정릉", "선릉", "한티", "도곡", "구룡", 
+                    "개포동", "대모산입구", "수서", "복정", "가천대", "태평", "모란", "야탑", "이매", "서현", 
+                    "수내", "정자", "미금", "오리", "죽전", "보정", "구성", "신갈", "기흥", "상갈", 
+                    "청명", "영통", "망포", "매탄권선", "수원시청", "매교", "수원", "고색", "오목천", "어천", 
+                    "야목", "사리", "한대앞", "중앙", "고잔", "초지", "안산", "신길온천", "정왕", "오이도", 
+                    "달월", "월곶", "소래포구", "인천논현", "호구포", "남동인더스파크", "원인재", "연수", "송도", "인하대", 
+                    "숭의", "신포", "인천"
+                ]
+            },
+            '신분당': {
+    name: '신분당선',
+    color: '#D4003B', // 신분당선 고유 강렬한 빨간색
+    logo: '신분당선.png',
+    barHeight: '2700px', // 16개 역에 최적화된 콤팩트한 길이
+    s_img: 'D000.png',    // 신분당선 자체 차량 아이콘
+    stations: [
+        "신사", "논현", "신논현", "강남", "양재", "양재시민의숲", "청계산입구", "판교", "정자", "미금", "동천", "수지구청", "성복", "상현", "광교중앙", "광교"
+    ]
+},
+            '경의중앙': {
+                name: '경의중앙선',
+                color: '#77C4A3',
+                logo: '경의중앙.png',
+                barHeight: '9000px',
+                s_img: "321C01.png",
+                k_img: "321C01.png",
+                itx_img: "321C01.png",
+                // 가좌역(인덱스 20)을 기준으로 갈라짐을 인지해야 함
+stations: [
+    "문산", "파주", "월롱", "금촌", "금릉", "운정", "야당", "탄현", "일산", "풍산", "백마", "곡산", "대곡", "능곡", "행신", "강매", "한국항공대", "수색", "디지털미디어시티", "가좌", 
+    /* 여기서부터 본선 */ "홍대입구", "서강대", "공덕", "효창공원앞", "용산", "이촌", "서빙고", "한남", "옥수", "응봉", "왕십리", "청량리", "회기", "중랑", "상봉", "망우", "양원", "구리", "도농", "양정", "덕소", "도심", "팔당", "운길산", "양수", "신원", "국수", "아신", "오빈", "양평", "원덕", "용문", "지평",
+    /* 지선 데이터는 별도 처리 권장 */ "신촌", "서울역"
+]
+            },
+            
+            '강릉선': { 
+    name: '강릉선 KTX', 
+    color: '#8FAADC', 
+    logo: '강릉선.png', 
+    barHeight: '2100px', 
+    isKTX: true, 
+    stations: ["서울", "청량리", "상봉", "덕소", "양평", "서원주", "만종", "횡성", "둔내", "평창", "진부(오대산)", "강릉"
+    ] 
+}
+            
+
+        };
+
+        const API_KEY = "5552497a566b6b3533314977556d59";
+        let currentLine = '3';
+
+        /* 2. 노선 변경 함수 */
+        function changeLine(lineNum) {
+    currentLine = lineNum;
+    const config = lineConfig[lineNum];
+
+    // 모든 버튼에서 active 클래스 제거 후 클릭한 버튼만 추가
+    document.querySelectorAll('.line-selector button').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    document.getElementById(`btn-${lineNum}`).classList.add('active');
+
+    // UI 및 로고 업데이트
+    document.getElementById('header-title').style.color = config.color;
+    document.getElementById('header-logo').src = config.logo;
+    document.getElementById('line-name-text').innerText = config.name;
+
+    // 노선 바 색상 및 높이 조절
+    const bar = document.getElementById('main-bar');
+    bar.style.backgroundColor = config.color;
+    bar.style.height = config.barHeight;
+
+    renderStations();
+    updateSubway();
+}
+
+        /* 3. 역 생성 함수 */
+        function renderStations() {
+            const mapEl = document.getElementById('map');
+            mapEl.innerHTML = '';
+            const config = lineConfig[currentLine];
+            
+            config.stations.forEach(name => {
+                const div = document.createElement('div');
+                div.className = 'station';
+                div.id = `statn-${name}`;
+                div.innerHTML = `
+                    <div class="station-dot" style="border-color: ${config.color}"></div>
+                    <div class="station-name">${name}</div>
+                `;
+                mapEl.appendChild(div);
+            });
+        }
+
+        /* 4. 데이터 업데이트 함수 */
+        /* 4. 데이터 업데이트 함수 */
+        async function updateSubway() {
+    const config = lineConfig[currentLine];
+    document.querySelectorAll('.train-container').forEach(el => el.remove());
+
+    try {
+        let apiLineName = config.name;
+        // 서울시 API용 노선명 예외 처리
+        if (currentLine === '1') apiLineName = '1호선'; // 1호선 매핑
+        if (currentLine === '2') apiLineName = '2호선';
+        if (currentLine === '6') apiLineName = '6호선';
+        if (currentLine === '7') apiLineName = '7호선';
+        if (currentLine === '8') apiLineName = '8호선'; 
+        if (currentLine === '9') apiLineName = '구호선'; 
+        if (currentLine === '신분당') apiLineName = '신분당선';
+
+        const response = await fetch(`http://swopenAPI.seoul.go.kr/api/subway/${API_KEY}/json/realtimePosition/0/80/${apiLineName}`);
+        const data = await response.json();
+
+        const now = new Date();
+        document.getElementById('last-update').innerText = `마지막 갱신: ${now.toLocaleTimeString()} • 10초마다 자동 갱신`;
+
+        if (!data.realtimePositionList) return;
+
+        data.realtimePositionList.forEach(train => {
+    let cleanStatnNm = train.statnNm.split('(')[0]; // 괄호 제거
+    
+    // ⭐ API가 '반포본동'이라고 주면 우리 노선도의 '구반포'로 강제 매칭
+    if (currentLine === '9' && cleanStatnNm === "반포본동") {
+        cleanStatnNm = "구반포";
+    }
+    
+    const targetStation = document.getElementById(`statn-${cleanStatnNm}`);
+
+                    if (targetStation) {
+                        const trainNo = train.trainNo;
+                        const tNo = parseInt(trainNo); 
+                        let opName, opColor, imgSrc;
+
+                        // 1. 급행 여부 확인 (0: 일반, 1: 급행)
+                        const isExpress = train.directAt === "1";
+
+                        // 2. 노선별 소속 및 아이콘 판별
+                        if (currentLine === '1') {
+                            // ⭐ 1호선 고증 반영: 급행은 무조건 코레일 차
+                            if (isExpress) {
+                                opName = "코레일";
+                                opColor = "#FF0000"; 
+                                imgSrc = config.k_img; // 1000(K).png
+                            } else {
+                                // 완행일 때만 열차 번호로 판별
+                                if (config.seoulMetroList.includes(trainNo) || (tNo >= 1000 && tNo <= 1999 && trainNo.length === 4 && !trainNo.startsWith('3'))) {
+                                    opName = "서교공";
+                                    opColor = config.color;
+                                    imgSrc = config.s_img; // 1000.png
+                                } else {
+                                    opName = "코레일";
+                                    opColor = config.color;
+                                    imgSrc = config.k_img; // 1000(K).png
+                                }
+                            }
+                        }
+                        else if (currentLine === '공항') {
+                            const tNumStr = String(train.trainNo).trim();
+                            const isDirect = tNumStr.length === 4 && tNumStr.startsWith('1');
+
+                            if (isDirect) {
+                                opName = "직통열차"; opColor = "#F15A22"; imgSrc = "1101.png"; 
+                            } else {
+                                opName = "인천국제공항철도"; opColor = config.color; imgSrc = "2101.png"; 
+                            }
+                        } 
+                        else if (currentLine === '경춘') {
+                            if (tNo >= 2100 && tNo <= 2199) {
+                                opName = "ITX-청춘"; opColor = "#7CA82B"; imgSrc = config.itx_img;
+                            } else {
+                                opName = "코레일"; opColor = config.color; imgSrc = config.s_img;
+                            }
+                        } 
+                        else if (currentLine === '수인분당') {
+                            opName = "코레일"; opColor = config.color; imgSrc = config.k_img;
+                        }
+                        else if (currentLine === '경의중앙') {
+                            const isSeoulLine = train.statnTnm === "서울";
+                            opName = "코레일";
+                            opColor = isExpress ? "#FF0000" : config.color;
+
+                            if (isSeoulLine) {
+                                imgSrc = "319G01.png"; opName = "코레일 (4량)";
+                            } else {
+                                imgSrc = isExpress ? config.itx_img : config.k_img;
+                            }
+                        }
+                        else if (currentLine === '2' || currentLine === '5' || currentLine === '6' || currentLine === '7' || currentLine === '8') {
+    // 5, 6, 7, 8호선 서교공 전용 분기
+    opName = "서교공";
+    opColor = config.color;
+    imgSrc = config.s_img ? config.s_img : `${currentLine}000.png`; 
+}
+                        else if (currentLine === '9') {
+                            // 9호선 메트로9 전용 분기
+                            opName = "메트로9";
+                            opColor = isExpress ? "#FF0000" : config.color;
+                            imgSrc = isExpress ? (config.express_img || config.s_img) : config.s_img;
+                        }
+                        else if (currentLine === '신분당') {
+    opName = "신분당선";
+    opColor = config.color;
+    imgSrc = config.s_img; // D000.png
+}
+                        else {
+                            // 3, 4호선 전용 판별 (기존의 꼬여있던 7,8호선 제거됨)
+                            if (config.korailList.includes(trainNo)) {
+                                opName = "코레일"; opColor = "#0052A4"; imgSrc = `${currentLine}000(K).png`;
+                            } else if (config.seoulMetroList.includes(trainNo)) {
+                                opName = "서교공"; opColor = config.color; imgSrc = `${currentLine}000.png`;
+                            } else {
+                                opName = "미분류"; opColor = "#888"; imgSrc = `${currentLine}000.png`;
+                            }
+                        }
+
+                        // 3. 급행일 경우 스타일 수정 (공항철도 제외)
+                        if (isExpress && currentLine !== '공항') { 
+                            opColor = "#FF0000";
+                            opName = opName + " (급행)";
+                        }
+
+                        const isUp = train.updnLine === "0";
+                        const statusMap = { "0": "진입", "1": "도착", "2": "출발" };
+                        const statusText = statusMap[train.trainSttus] || "운행중";
+
+                        const trainDiv = document.createElement('div');
+                        trainDiv.className = `train-container ${isUp ? 'train-up' : 'train-down'}`;
+                        
+                        trainDiv.innerHTML = `
+                            <img src="${imgSrc}" class="train-img" onerror="this.src='https://cdn-icons-png.flaticon.com/512/3448/3448339.png';">
+                            <div class="train-info" style="border-${isUp ? 'left' : 'right'}: 3px solid ${opColor}">
+                                <div style="color: ${opColor}; font-weight: bold; font-size: 8px;">${opName}</div>
+                                <div style="color: #FFD700; font-weight: bold;">${trainNo}</div>
+                                <div style="font-size: 8px;">${train.statnTnm}행 (${statusText})</div>
+                            </div>
+                        `;
+                        
+                        trainDiv.onclick = () => showDetail(train, opName, opColor);
+                        targetStation.appendChild(trainDiv);
+                    }
+                });
+    } catch (err) {
+        console.error("데이터 로드 실패:", err);
+    }
+}
+
+        function showDetail(train, opName, opColor) {
+    const popup = document.getElementById('train-popup');
+    const content = document.getElementById('popup-content');
+    
+    // 노선별 편성 정보 설정
+    let formationText = "10량 편성"; // 기본값 (3, 4호선 등)
+    
+    // --- showDetail() 함수 내부의 편성 정보 부분 ---
+
+    if (currentLine === '1') {
+    formationText = "10량 편성"; 
+} 
+else if (currentLine === '2') {
+    // ⭐ 2호선 열차 번호 기반 량수 정밀 고증
+    const tNo = parseInt(train.trainNo);
+    
+    if (tNo >= 257 && tNo <= 260) {
+        formationText = "4량 편성 (성수지선)"; // 257~260편성 성수지선 저항/신형
+    } else if (tNo >= 245 && tNo <= 248) {
+        formationText = "6량 편성 (신도림지선)"; // 245~248편성 신도림지선
+    } else if (train.trainNo.startsWith('2') && train.trainNo.length === 4) {
+        // 열차 번호가 4자리이면서 2로 시작하는 지선 알바차량 등 예외 처리
+        const secondDigit = train.trainNo.charAt(1);
+        if (secondDigit === '1' || secondDigit === '2') {
+            formationText = "4량 편성 (성수지선)";
+        } else if (secondDigit === '3' || secondDigit === '4') {
+            formationText = "6량 편성 (신도림지선)";
+        } else {
+            formationText = "10량 편성 (본선)";
+        }
+    } else {
+        formationText = "10량 편성 (본선)"; // 일반적인 순환선 본선 열차
+    } 
+} else if (currentLine === '5' || currentLine === '6' || currentLine === '7') {
+    formationText = "8량 편성"; // ⭐ 5, 6, 7호선은 8량 지정
+} else if (currentLine === '경춘' || currentLine === '경의중앙') {
+    if (currentLine === '경의중앙' && train.statnTnm === "서울") {
+        formationText = "4량 편성";
+    } else {
+        formationText = "8량 편성";
+    }
+} else if (currentLine === '수인분당' || currentLine === '공항' || currentLine === '8' || currentLine === '9' || currentLine === '신분당') {
+    formationText = "6량 편성"; // ⭐ 9호선도 6량 편성 그룹에 추가!
+}
+    const isExpress = opColor === "#FF0000";
+    const statusMap = { "0": "진입 중", "1": "도착함", "2": "출발함" };
+    const currentStatus = statusMap[train.trainSttus] || "운행 중";
+    
+    const dirText = currentLine === "3" ? "대화 / 오금 방면" : "당고개(진접) / 오이도 방면";
+    const direction = train.updnLine === "0" ? `상행` : `하행`;
+
+    content.innerHTML = `
+        <div style="border-bottom: 2px solid ${opColor}; padding-bottom: 10px; margin-bottom: 15px;">
+            <h2 style="margin: 0; color: white;">
+                ${train.trainNo} 
+                <span style="font-size: 0.8rem; color: #ccc;">열차</span>
+                ${isExpress ? '<span style="background: red; color: white; padding: 2px 5px; border-radius: 4px; font-size: 12px; margin-left: 5px; vertical-align: middle;">급행</span>' : ''}
+            </h2>
+            <div style="display: inline-block; background: ${opColor}; color: white; padding: 2px 8px; border-radius: 4px; font-size: 12px; margin-top: 5px;">
+                ${opName} 소속
+            </div>
+        </div>
+        <div style="text-align: left; line-height: 1.8; font-size: 14px;">
+            <p style="margin: 8px 0;">🚩 <b>행선지:</b> <span style="color: #FFD700;">${train.statnTnm}행</span></p>
+            <p style="margin: 8px 0;">🚉 <b>현재 위치:</b> ${train.statnNm}역 (${currentStatus})</p>
+            <p style="margin: 8px 0;">↕️ <b>운행 방향:</b> ${direction}</p>
+            <p style="margin: 8px 0;">🔢 <b>편성 정보:</b> <span style="color: #00FF00;">${formationText}</span></p>
+        </div>
+    `;
+
+    popup.style.borderColor = opColor;
+    popup.style.display = 'block';
+    document.getElementById('overlay').style.display = 'block';
+}
+
+        function closePopup() {
+            document.getElementById('train-popup').style.display = 'none';
+            document.getElementById('overlay').style.display = 'none';
+        }
+
+        // 앱 시작
+        changeLine('3');
+        setInterval(updateSubway, 10000);
+    </script>
+</body>
+</html>
